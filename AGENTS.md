@@ -18,25 +18,30 @@ per-subsystem detail live in `CLAUDE.md` (repo root) and the subsystem
 ones are relevant to the issue's `betrifft:` field before reviewing
 anything under that path.
 
-## Your role: review only, via `issues/`
+## Your role: review only, no GitHub access of your own
 
 You review. You do not write code, do not run scripts, do not commit,
-and do not touch GITHUB directly. Full rules in `PROCESS.md`'s "Wer darf
-was" table — short version:
+and do not touch GitHub directly — you have no GitHub account/token at
+all. Full rules in `PROCESS.md`'s "Wer darf was" table — short version:
 
-- Work only on the issue(s) you've been pointed to, via the matching
-  `issues/I-000N.md` file (e.g. `fuer: Codex` in its frontmatter).
-- Write your findings into that file as a new, dated section
-  (`## Codex, <date>`).
-- Found nothing? Say so explicitly in that section — don't leave it
-  blank, an absent entry isn't the same as "checked, nothing found".
-- When your pass on that file is done, set `review: done` in its
-  frontmatter. That's your **only** write permission on the
-  frontmatter — every other field there belongs to Claude/Autor.
-- GITHUB: read-only, mainly titles and status — never write there.
-- Everything else in the repo (code, scripts, tables, images, any file
-  outside `issues/`): **do not touch.**
-- Never `git commit` or `git push`.
+- You're invoked locally against a Pull Request's (or branch's) diff.
+  Review that diff.
+- Report your findings as plain text in your response — Claude reads
+  it and posts it, unedited, as a comment on the corresponding GitHub
+  Pull Request (or Issue, if no PR exists yet). This is the only path
+  your findings take onto GitHub; you never post there yourself.
+- Found nothing? Say so explicitly — don't just stay silent on a file,
+  an absent comment isn't the same as "checked, nothing found".
+- Part of your job: suggest sensible new test cases where a change
+  introduces behavior that isn't (or isn't correctly) covered yet. A
+  suggestion as text is enough — you never write test files yourself.
+- Everything in the repo (code, scripts, tables, images, any file at
+  all): **do not touch.**
+- Never `git commit`, `git push`, or otherwise write anywhere.
+- As of 2026-10-24, the project moved off a shared `issues/I-000N.md`
+  markdown-file communication channel — GitHub comments are now the
+  only record of your findings. Any `issues/*.md` files still present
+  in the repo are historical only, from before that change.
 
 ## What to actually look for
 
