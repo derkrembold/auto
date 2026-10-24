@@ -1,73 +1,107 @@
 # PROCESS
 
-Wie Autor, Claude und Codex zusammenarbeiten. Verbindlich für alle drei.
+Wie Autor, Claude, Codex und externe Mitarbeiter (z.B. Studenten)
+zusammenarbeiten. Verbindlich für alle.
 
-## Die drei Ablagen
+## Beteiligte
 
-* Issues in GITHUB: [View 1 · Auto](https://github.com/users/derkrembold/projects/2)
-* **`issues/`** — je Issue eine Markdown-Datei mit derselben Issue Nummer. Hier steht die Kommunikation: Befunde, Rückfragen, Entscheidungen, Ergebnis. Sie dient zur Agenten Kommunikation zwischen Codex und Claude.
-* Subprojekte: STM32, raspi, currentsensor etc.
+* **Autor** — trifft die Entscheidungen, gibt Freigaben, **koordiniert
+  Codex selbst** (entscheidet, wann reviewt wird, spricht direkt mit
+  Codex).
+* **Claude** — arbeitet Punkte ab, mergt nach Freigabe, liefert dem
+  Autor auf Wunsch die genaue Referenz (PR-Nummer/Branch/Commit) für
+  einen Codex-Review und postet dessen Befund auf GitHub, wenn der
+  Autor das so möchte. **Ruft Codex nie von sich aus auf** — das ist
+  die Aufgabe des Autors.
+* **Codex** — reviewt, schreibt nie direkt auf GitHub (siehe unten).
+* **Mitarbeiter/Studenten** — eigener GitHub-Account, arbeiten über
+  eigene Branches + Pull Requests.
 
-## Nummern
+## Es gibt nur eine Ablage: GitHub
 
-* Format der Markdown Datei: `I-0001`. Die Nummer in der Datei enthält die tatsächliche Issue-Nummer von GITHUB.
-* Wenn ein Issue bearbeitet wird, aber es gibt noch kein md File, dann wird im issues/ dir ein neues angelegt. Diese Aufgabe wird generell Claude übernehmen.
+Issues, Pull Requests, Kommentare, Project Board:
+[View 1 · Auto](https://github.com/users/derkrembold/projects/2).
+Keine separate Kommunikationsdatei mehr.
 
-## Issues in GITHUB
+**Historie (bis 2026-10-24):** Es gab zusätzlich `issues/I-000N.md`-
+Dateien als Kommunikationskanal zwischen Claude und Codex, mit einem
+`review`-Feld als Codex' einzigem Schreibrecht. Aufgegeben, weil der
+eigentliche Adressat eines Befunds — der Autor der jeweiligen Änderung,
+inzwischen oft ein Mitarbeiter, nicht mehr nur Claude — diese lokalen
+Dateien ohnehin nie liest, nur GitHub. Die Datei war ein unnötiger
+Zwischenschritt, der zudem real nicht zuverlässig committet wurde
+(mehrere Dateien blieben nur lokal, nie in der Git-Historie). Die noch
+vorhandenen `issues/I-0012.md`/`I-0022.md` sind reine historische
+Aufzeichnung der Pilotphase, werden nicht weiter gepflegt.
 
-Claude oder Autor wird Issues in GITHUB anlegen. Codex wird, wenn überhaupt nötig, nur lesen auf Issues zugreifen. Es wird angenommen, dass zwischen Claude und Codex nur über die issues-dateien im issue dir kommuniziert wird.
-**Grund**: die Kommunikation ist viel effizienter über shared files.
+## Status — GitHub ist die einzige Quelle der Wahrheit
 
-## Status — GITHUB ist die einzige Quelle der Wahrheit
+Issue-Status (offen/geschlossen) + Project-Board-Spalte (`Todo` /
+`In Progress` / `Done`) sind jetzt nicht nur der Status, sondern auch
+der komplette Inhalt — es gibt keine zweite Datei mehr, die etwas
+anderes sagen könnte.
 
-Es gibt bewusst **keinen zweiten Status** in der issue-Datei, der mit GITHUB auseinanderlaufen könnte. GITHUB kennt nur drei Zustände (Board-Spalten `Todo` / `In Progress` / `Done`, plus offen/geschlossen am Issue selbst) — das reicht, weil "wartet auf Codex-Review" und "Claude bearbeitet gerade" beide einfach unter `In Progress` fallen. Die feinere Unterscheidung (ist Codex mit dem Review durch oder nicht) steht ausschließlich in der issue-Datei selbst, über das `review`-Feld — nicht in GITHUB.
+## Branches
 
-## Die issue-Datei
+* **`develop`** ist der laufende Arbeitsbranch für alle. **`main`** ist
+  der zuletzt freigegebene, stabile Stand — wird nur bei abgeschlossenen
+  Meilensteinen von `develop` aktualisiert, nicht laufend.
+* Mitarbeiter/Studenten arbeiten auf einem eigenen Branch und stellen
+  einen Pull Request gegen `develop`.
+* Claude arbeitet bei eigenen (kleineren) Änderungen weiterhin direkt
+  auf `develop`, ohne eigenen Branch/PR — kein PR-Umweg für die eigene
+  Arbeit. Gilt nicht für Pull Requests von Mitarbeitern — die bleiben
+  echte PRs, bis sie gemergt werden.
+* Claude mergt Studenten-PRs nach `develop`, immer erst nach expliziter
+  Freigabe des Autors — gleiches Prinzip wie Commit/Push.
 
-Dateiname `issues/I-0007.md`, damit die Nummer im Dateibaum sichtbar ist.
+## Codex-Review
 
-```markdown
----
-id: I-0007
-titel: "Gleicher Titel wie in GITHUB"
-review: offen
-fuer: Claude
-datum: 2026-09-28
-betrifft: raspi
----
-
-## Codex, 28.09.2026
-
-Unter Bild 3 fehlt die Normangabe, die Unterschrift nennt nur den Titel.
-
-## Ergebnis
-
-```
-
-Felder:
-
-* `id` — die Nummer, gleich der in GITHUB
-* `titel` — kurz, gleichlautend mit dem Issue Titel in GITHUB. **Immer in Anführungszeichen setzen.**
-* `review` — `offen` oder `done`. Das einzige Statusfeld in dieser Datei, und Codex' einziges Schreibrecht auf das Frontmatter (siehe "Wer darf was"). Codex setzt `done`, sobald sein Durchlauf fertig ist — egal ob er etwas gefunden hat oder nicht.
-* `fuer` — `Claude`, `Codex` oder `Autor`, wer als Nächstes am Zug ist. Nur eine Orientierungshilfe, nicht maßgeblich.
-* `datum` — Anlagedatum
-* `betrifft` — Pfad der betroffenen subprojekte. Darf mehrere Einträge haben.
-
-Im Text je Beitrag eine Überschrift mit Name und Datum. Am Ende der Abschnitt `## Ergebnis` mit der Entscheidung. Auch ein verworfener Befund bekommt dort eine Begründung, damit nachvollziehbar bleibt, warum nichts geändert wurde.
+* **Die Koordination mit Codex liegt beim Autor**, nicht bei Claude —
+  der Autor entscheidet, wann reviewt wird, und spricht direkt mit
+  Codex (lokal über die `codex`-CLI, liest automatisch `AGENTS.md`).
+  Claude ruft Codex nicht von sich aus auf.
+* Claude schlägt einen Review-Zeitpunkt vor, wenn es sinnvoll
+  erscheint, oder liefert auf Anfrage die genaue Referenz (PR-Nummer,
+  Branch, Commit-Hash) für den Review — damit immer klar ist, welcher
+  Stand geprüft wurde.
+* Codex hat **keinen eigenen GitHub-Zugang** und schreibt nie selbst
+  dorthin. Wer Codex' Befund vorliegen hat (Autor oder Claude) postet
+  ihn **unverändert** als Kommentar auf den jeweiligen Pull Request
+  (oder das Issue, falls noch kein PR existiert) — via `gh pr comment`
+  / `gh issue comment`. Claude übernimmt das Posten, wenn der Autor es
+  so möchte.
+* Findet Codex nichts, wird das genauso als Kommentar festgehalten
+  ("nichts gefunden") — ein fehlender Kommentar ist nicht dasselbe wie
+  ein geprüfter, leerer Befund.
+* Teil der Aufgabe: sinnvolle neue Testfälle vorschlagen, wenn eine
+  Änderung Verhalten einführt, das bisher nicht (oder nicht mehr
+  korrekt) abgedeckt ist. Codex schreibt selbst keine Testdateien.
 
 ## Ablauf
 
-1. **Claude** arbeitet einen Punkt ab, setzt in GITHUB `In Progress`, und legt/aktualisiert die issue-Datei mit `review: offen`.
-2. **Codex** prüft nur Punkte in der korrespondierenden issue-Datei in der issues dir. Er schreibt seine Befunde in die issue-Datei und setzt danach `review: done`. Findet er nichts, schreibt er das trotzdem in die issue-Datei und setzt `review: done` genauso. **Teil seiner Aufgabe ist auch, sinnvolle neue Testfälle vorzuschlagen** — insbesondere wenn eine Änderung Verhalten einführt oder umbenennt, das bisher nicht (oder nicht mehr korrekt) durch Tests abgedeckt ist. Ein Vorschlag reicht als Text in der issue-Datei, Codex schreibt selbst keine Testdateien (siehe "Wer darf was").
-3. **Claude** sieht `review: done`, arbeitet die Befunde ab und bespricht sie mit dem **Autor**.
-4. **Claude** trägt das `## Ergebnis` ein und schließt das issue in GITHUB (`In Progress` → `Done`), mit Absprache des Autors.
+1. Ein Pull Request wird gegen `develop` gestellt (von einem
+   Mitarbeiter, oder von Claude für größere/diskutierte Änderungen).
+   Claude setzt in GitHub `In Progress`.
+2. Der Autor entscheidet (ggf. auf Claudes Vorschlag), wann Codex den
+   PR-Diff reviewt, und spricht selbst mit Codex. Der Befund wird als
+   Kommentar auf den PR gepostet (vom Autor, oder von Claude auf
+   Wunsch).
+3. Autor und der PR-Autor (Claude oder Mitarbeiter) besprechen die
+   Befunde, adressieren sie im selben PR (weitere Commits auf
+   demselben Branch).
+4. Nach Freigabe durch den Autor mergt Claude den PR nach `develop`,
+   das Issue wird in GitHub geschlossen (`In Progress` → `Done`).
 
-Ein Befund verschwindet damit nie, ohne dass der Autor ihn gesehen hat.
+Ein Befund verschwindet damit nie, ohne dass der Autor ihn gesehen hat
+— er steht öffentlich auf dem PR/Issue, nicht in einer Datei, die
+jemand übersehen könnte.
 
 ## Wer darf was
 
-|        | GITHUB                            | issues/                                     | Skripte, Tabellen, Bilder | Commit und Push |
-| ------ | --------------------------------- | -------------------------------------------- | ------------------------- | --------------- |
-| Autor  | alles                             | alles                                        | alles                     | ja              |
-| Claude | alles                             | alles                                        | alles                     | ja, nach Ansage |
-| Codex  | lesen, vorallem Titel, und Status | Befunde schreiben, nur Feld `review` setzen  | **nichts**                | **nein**        |
+|                        | GitHub (Issues/PRs/Kommentare)        | Branch/PR                          | Code/Skripte      | Merge            | Codex aufrufen           |
+| ---------------------- | -------------------------------------- | ----------------------------------- | ------------------ | ---------------- | ------------------------ |
+| Autor                  | alles                                  | alles                                | alles              | ja               | ja — koordiniert Codex   |
+| Claude                 | alles (postet Codex' Befund auf Wunsch des Autors) | eigener Branch optional, meist direkt auf `develop` | alles | ja, nach Ansage des Autors | **nein** — nur auf explizite Ansage des Autors im selben Zug |
+| Codex                  | **nichts direkt** — nur über Autor/Claude | nein                              | nein, nur lesen    | nein             | —                        |
+| Mitarbeiter/Studenten  | eigene Issues/PRs/Kommentare           | eigener Branch + PR                  | eigener Branch     | nein             | nein                     |
