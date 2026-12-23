@@ -14,6 +14,7 @@ class ReadyLink extends VehicleLink {
     lastStatus = DateTime.now();
   }
   final commands = <int>[];
+  final limits = <int>[];
   static VehicleStatus _status(int state) => VehicleStatus(
     List<int>.filled(20, 0)
       ..[0] = 2
@@ -29,6 +30,7 @@ class ReadyLink extends VehicleLink {
     int speedLimit = 100,
   }) async {
     commands.add(operation);
+    if (operation == 2) limits.add(speedLimit);
     status = _status(operation == 3 ? 0 : 1);
     lastStatus = DateTime.now();
     notifyListeners();
@@ -66,6 +68,34 @@ class SlowDriveLink extends ReadyLink {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('leaving neutral boosts the limit to 100 % for 1.5 s', (
+    tester,
+  ) async {
+    final link = ReadyLink();
+    final drive = DriveController(link: link, gamepad: const Stream.empty());
+    addTearDown(drive.dispose);
+    await drive.start();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(link.limits, [60, 60, 60]); // armed in neutral: no boost
+    link.limits.clear();
+    drive.setJoystick(.5, 0, true);
+    await tester.pump(const Duration(milliseconds: 2000));
+    expect(link.limits.take(15), everyElement(100));
+    expect(link.limits.skip(15), everyElement(60));
+    expect(link.limits.length, 20);
+    expect(drive.boosting, isFalse);
+    // Back through neutral: the next departure boosts again.
+    drive.setJoystick(0, 0, true);
+    await tester.pump(const Duration(milliseconds: 100));
+    link.limits.clear();
+    drive.setJoystick(0, -.4, true);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(link.limits, [100]);
+    expect(drive.boosting, isTrue);
+    await drive.stop();
+    expect(drive.boosting, isFalse);
+  });
 
   test('leaving an idle control screen releases the socket', () async {
     final link = ReadyLink();

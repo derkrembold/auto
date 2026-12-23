@@ -4,6 +4,11 @@ import '../models/gamepad_event.dart';
 import '../services/gamepad_service.dart';
 import '../services/vehicle_link.dart';
 
+/// Drive packets after leaving neutral that run at 100 % speed limit, so the
+/// motors break away: the controllers shut down if the wheels do not turn
+/// within ~1.5 s, and a low limit cannot overcome the static friction.
+const startBoostTicks = 15; // x 100 ms
+
 /// Arming, the 100 ms drive heartbeat and every app-side safety stop.
 /// Lives exactly as long as the drive screen.
 class DriveController extends ChangeNotifier with WidgetsBindingObserver {
@@ -26,7 +31,11 @@ class DriveController extends ChangeNotifier with WidgetsBindingObserver {
   double forward = 0, steer = 0, limit = 0.6;
   String controllerName = 'Kein Controller';
   bool _suspended = false, _disposed = false, _background = false;
-  int _idleTicks = 0;
+  int _idleTicks = 0, _boostTicks = 0;
+  bool _moving = false;
+
+  /// True while the start boost overrides [limit].
+  bool get boosting => _boostTicks > 0;
 
   bool get canStart {
     final status = link.status;
@@ -121,6 +130,7 @@ class DriveController extends ChangeNotifier with WidgetsBindingObserver {
     armed = false;
     held = false;
     forward = steer = 0;
+    _resetBoost();
     stopping = true;
     _notify();
     await _sendStop();
@@ -157,9 +167,15 @@ class DriveController extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  void _resetBoost() {
+    _boostTicks = 0;
+    _moving = false;
+  }
+
   void _tick() {
     if (!link.connected || stopping || _background) return;
     if (!armed) {
+      _resetBoost();
       // A v2 STOP renews the idle session without authorizing motion.
       if (++_idleTicks >= 10 && !link.busy) {
         _idleTicks = 0;
@@ -174,13 +190,24 @@ class DriveController extends ChangeNotifier with WidgetsBindingObserver {
       unawaited(stop());
       return;
     }
+    // Every departure from neutral (also after the stick returned there)
+    // starts a fresh boost; the stick's direction and deflection are kept.
+    final moving = forward.abs() >= .08 || steer.abs() >= .08;
+    if (!moving) {
+      _boostTicks = 0;
+    } else if (!_moving) {
+      _boostTicks = startBoostTicks;
+    }
+    _moving = moving;
+    final boost = _boostTicks > 0;
+    if (boost) --_boostTicks;
     unawaited(
       link.send(
         2,
         forward: (forward * 1000).round(),
         steer: (steer * 1000).round(),
         held: held,
-        speedLimit: (limit * 100).round(),
+        speedLimit: boost ? 100 : (limit * 100).round(),
       ),
     );
   }
