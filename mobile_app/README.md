@@ -6,6 +6,27 @@ Installation, Bedienung, Protokoll, Build und Inbetriebnahme: [Dokumentation des
 
 Der ausgelieferte Pi-Dienst läuft in Simulation. Die Zuordnung der echten Motoren und ihre Vorwärtsrichtungen müssen vor der Fahrfreigabe geprüft werden.
 
+## Temporärer Stick-Test (Android ARM64)
+
+Nur für das Fahrzeug, das bei Stick rechts geradeaus fährt. Der Testbuild
+vertauscht ausschließlich am Touchstick Vortrieb und Lenkung. Gamepad und
+Standardbuild behalten die normale Zuordnung. **Nicht mit einer korrigierten
+Motorrichtung kombinieren.** Zuerst aufgebockt prüfen; Loslassen hält den
+Sollwert, zum Anhalten STOPP drücken. Der Testbuild ist separat installiert
+(`de.motorpi.motorpi_control.sticktest`); WLAN-Sitzung der anderen App zuvor
+trennen. SSH-Hostschlüssel werden nicht zwischen Installationen geteilt.
+
+Vom Repo-Root mit Android-SDK-Lizenz und Nix:
+
+```sh
+nix develop path:.#android
+cd mobile_app
+flutter pub get
+flutter test --dart-define=MOTORPI_SWAP_TOUCH=true
+flutter build apk --release --target-platform android-arm64 \
+  --dart-define=MOTORPI_SWAP_TOUCH=true --build-name=0.5.0-sticktest
+```
+
 ## Architecture (since 0.4.0)
 
 MVC-style with `provider`: views only read state and call controller

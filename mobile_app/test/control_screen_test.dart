@@ -37,6 +37,7 @@ class FakeLink extends VehicleLink {
   }
   final commands = <int>[];
   final driveValues = <(int, bool)>[];
+  int lastSteer = 0;
   @override
   Future<bool> send(
     int operation, {
@@ -46,7 +47,10 @@ class FakeLink extends VehicleLink {
     int speedLimit = 100,
   }) async {
     commands.add(operation);
-    if (operation == 2) driveValues.add((forward, held));
+    if (operation == 2) {
+      lastSteer = steer;
+      driveValues.add((forward, held));
+    }
     final bytes = List<int>.filled(20, 0);
     bytes[0] = 2;
     bytes[1] = operation == 3 ? 0 : 1;
@@ -97,9 +101,15 @@ void main() {
       await tester.pump();
       final bounds = tester.getRect(find.byType(Joystick));
       final touch = await tester.startGesture(bounds.center);
+      await touch.moveTo(bounds.center + Offset(bounds.width * .3, 0));
+      await tester.pump(const Duration(milliseconds: 100));
+      const swapped = bool.fromEnvironment('MOTORPI_SWAP_TOUCH');
+      expect(link.driveValues.last.$1, swapped ? greaterThan(700) : equals(0));
+      expect(link.lastSteer, swapped ? equals(0) : greaterThan(700));
       await touch.moveTo(bounds.center - Offset(0, bounds.height * .3));
       await tester.pump(const Duration(milliseconds: 100));
-      expect(link.driveValues.last.$1, greaterThan(700));
+      expect(link.driveValues.last.$1, swapped ? equals(0) : greaterThan(700));
+      expect(link.lastSteer, swapped ? greaterThan(700) : equals(0));
       await touch.up();
       final beforeRelease = link.driveValues.last;
       for (var tick = 0; tick < 120; tick++) {

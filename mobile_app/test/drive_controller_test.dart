@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:motorpi_control/controllers/drive_controller.dart';
 import 'package:motorpi_control/models/gamepad_event.dart';
@@ -66,6 +67,38 @@ class SlowDriveLink extends ReadyLink {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('leaving an idle control screen releases the socket', () async {
+    final link = ReadyLink();
+    final drive = DriveController(link: link, gamepad: const Stream.empty());
+    drive.dispose();
+    await pumpEventQueue();
+    expect(link.connected, isFalse);
+  });
+
+  testWidgets('idle foreground keeps ownership; pause releases it', (
+    tester,
+  ) async {
+    final link = ReadyLink();
+    final drive = DriveController(link: link, gamepad: const Stream.empty());
+    addTearDown(drive.dispose);
+    await tester.pump(const Duration(seconds: 4));
+    expect(link.commands, [3, 3, 3, 3]);
+    drive.didChangeAppLifecycleState(AppLifecycleState.paused);
+    await tester.pump();
+    expect(link.connected, isFalse);
+  });
+
+  testWidgets('detach releases even with a stalled DRIVE', (tester) async {
+    final link = SlowDriveLink();
+    final drive = DriveController(link: link, gamepad: const Stream.empty());
+    addTearDown(drive.dispose);
+    await drive.start();
+    unawaited(link.send(2));
+    drive.didChangeAppLifecycleState(AppLifecycleState.detached);
+    expect(link.disconnected, isTrue);
+    expect(drive.armed, isFalse);
+  });
+
   test('a covered drive screen stops and ignores gamepad start', () async {
     final link = ReadyLink();
     final pad = StreamController<GamepadEvent>();
@@ -114,7 +147,7 @@ void main() {
     link.inFlight!.complete();
     await Future<void>.delayed(const Duration(milliseconds: 50));
     expect(link.commands, [1, 2, 3]);
-    expect(link.disconnected, isFalse);
+    expect(link.disconnected, isTrue);
     link.dispose();
   });
 

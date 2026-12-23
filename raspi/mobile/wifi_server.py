@@ -27,6 +27,7 @@ LOG = logging.getLogger("motorpi.mobile")
 DEFAULT_PORT = 8765
 MAX_CLIENTS = 4
 STATUS_INTERVAL_S = 0.2
+SESSION_TIMEOUT_S = 3.0  # Independent of the shorter motor watchdog.
 
 
 def frame(kind, payload):
@@ -37,7 +38,8 @@ def frame(kind, payload):
 
 
 class Peer:
-    def __init__(self, sock, address):
+    def __init__(self, sock, address, now):
+        self.last_packet = now
         self.sock = sock
         self.name = "tcp:%s:%d" % address[:2]
         self.inbox = b""
@@ -69,7 +71,7 @@ class Server:
             return
         sock.setblocking(False)
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        peer = Peer(sock, address)
+        peer = Peer(sock, address, self.clock())
         self.peers[sock] = peer
         self.selector.register(sock, selectors.EVENT_READ)
         LOG.info("WLAN peer %s connected", peer.name)
@@ -149,6 +151,7 @@ class Server:
         try:
             with self.lock:
                 self.control.receive(peer.name, packet)
+                peer.last_packet = self.clock()
                 status = self.control.status()
             if packet == b"\x00":
                 LOG.info("WLAN control claimed by %s", peer.name)
@@ -158,7 +161,13 @@ class Server:
             self._queue(peer, frame(b"E", str(exc).encode("utf-8")))
 
     def poll(self, timeout):
-        for key, events in self.selector.select(timeout):
+        events_ready = self.selector.select(timeout)
+        # Expire before dispatch so a late DRIVE cannot revive an old session.
+        now = self.clock()
+        for peer in list(self.peers.values()):
+            if now - peer.last_packet >= SESSION_TIMEOUT_S:
+                self._drop(peer)
+        for key, events in events_ready:
             if key.fileobj is self.listener:
                 self._accept()
                 continue

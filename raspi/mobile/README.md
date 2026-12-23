@@ -151,6 +151,11 @@ Touch / Android-Gamecontroller -> Flutter + Android-Eingabeadapter
 
 Normaler Stopp/Verbindungsabbruch (TCP geschlossen): proportionale Rampe beider Motoren
 über 1 s. Heartbeat: fehlende gültige Befehle werden nach 0,6 s erkannt.
+Unabhängig davon schließt der Server den TCP-Socket nach 3 s ohne gültiges
+Paket und gibt die Sitzung frei. Die App sendet im Vordergrund ohne aktive
+Fahrt jede Sekunde STOP, auch bei geöffneten Werkzeugen. Im Hintergrund
+schließt sie die Verbindung. App und Pi-Dienst zusammen aktualisieren:
+ältere Apps verlieren im Leerlauf nach 3 s die Sitzung.
 Wiederholtes Stopp verlängert die Rampe nicht. Die App wartet maximal 500 ms auf
 eine Befehlsbestätigung und hält keine Fahrbefehle in einer Warteschlange.
 Statusmeldungen kommen zusätzlich alle 200 ms.
@@ -262,7 +267,19 @@ Vor Ort Fahrzeug sichern, Räder frei, Instanzen und Drehrichtungen in einzeln
 abgesprochenen kurzen Tests bestimmen. Danach die lokale Pi-Konfiguration
 eintragen: `left`, `right`, `left_dir`, `right_dir` (`cw` = positives Vorzeichen,
 `ccw` = invertiert), `mapping_verified: true`, `live: true`. Nichts raten.
-Am 14.10.2026 bestätigt: links 0/cw, rechts 1/ccw.
+Am 14.10.2026 übernommen: links 0/cw, rechts 1/ccw. Motor 1 wurde dabei
+nicht erneut geprüft (siehe oben).
+
+**Falls rechts geradeaus fährt und oben dreht:** Nicht die App-Achsen
+vertauschen. Oben sendet `(forward, steer) = (1000, 0)`, rechts `(0, 1000)`
+bei Vollausschlag. Bei 60 % und 1200 U/min ergeben sich mit `cw/ccw` oben
+`(+720, -720)` und rechts `(+720, +720)`. Vor einer weiteren Fahrt die
+aktive Konfiguration (standardmäßig `/etc/motorpi-mobile/config.json`)
+und die tatsächliche Vorwärtsrichtung beider Räder separat prüfen. Falls
+Motor 0 links und Motor 1 rechts **beide bei positivem Sollwert vorwärts**
+drehen, ist `left_dir: "cw"`, `right_dir: "cw"` korrekt. Bei abweichendem
+Aufbau die gemessenen Richtungen verwenden. Änderungen nur bei beendeter
+Fahrsitzung, anschließend mit frei hängenden Rädern verifizieren.
 
 Erst nach Zuordnung und Zustimmung den Simulationsdienst stoppen, den vorhandenen
 Watchdog in einer freigegebenen Live-Sitzung starten und den WLAN-Dienst interaktiv

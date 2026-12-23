@@ -1,8 +1,16 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+// Keep the temporary touch workaround installable alongside MotorPi.
+val stickTest = providers.gradleProperty("dart-defines").orNull
+    ?.split(",")?.any {
+        String(Base64.getDecoder().decode(it), Charsets.UTF_8) == "MOTORPI_SWAP_TOUCH=true"
+    } == true
 
 android {
     namespace = "de.motorpi.motorpi_control"
@@ -17,6 +25,8 @@ android {
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "de.motorpi.motorpi_control"
+        if (stickTest) applicationIdSuffix = ".sticktest"
+        manifestPlaceholders["appLabel"] = if (stickTest) "MotorPi Stick-Test" else "MotorPi"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

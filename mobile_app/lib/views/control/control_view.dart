@@ -9,6 +9,10 @@ import '../tools_menu.dart';
 import 'drive_buttons.dart';
 import 'joystick.dart';
 
+// Temporary compensation for one vehicle only. Never combine with a Pi
+// direction correction. Standard builds and gamepad input are unaffected.
+const _swapTouch = bool.fromEnvironment('MOTORPI_SWAP_TOUCH');
+
 class ControlView extends StatefulWidget {
   const ControlView({super.key});
   @override
@@ -64,7 +68,7 @@ class _ControlViewState extends State<ControlView> {
             )
           : null,
       appBar: AppBar(
-        title: const Text('MotorPi'),
+        title: const Text(_swapTouch ? 'Stick-Test' : 'MotorPi'),
         actions: [
           Chip(
             label: Text(
@@ -213,7 +217,10 @@ class _DrivingPanel extends StatelessWidget {
                               : Joystick(
                                   enabled: drive.armed && !drive.stopping,
                                   size: size,
-                                  onChanged: drive.setJoystick,
+                                  onChanged: _swapTouch
+                                      ? (f, s, held) =>
+                                            drive.setJoystick(s, f, held)
+                                      : drive.setJoystick,
                                 ),
                         );
                       },

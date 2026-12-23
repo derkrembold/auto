@@ -25,7 +25,8 @@ class DriveController extends ChangeNotifier with WidgetsBindingObserver {
   bool armed = false, held = false, useGamepad = false, stopping = false;
   double forward = 0, steer = 0, limit = 0.6;
   String controllerName = 'Kein Controller';
-  bool _suspended = false, _disposed = false;
+  bool _suspended = false, _disposed = false, _background = false;
+  int _idleTicks = 0;
 
   bool get canStart {
     final status = link.status;
@@ -33,6 +34,7 @@ class DriveController extends ChangeNotifier with WidgetsBindingObserver {
         stopping ||
         held ||
         _suspended ||
+        _background ||
         status?.ready != true ||
         status?.state == 2 ||
         status?.state == 3);
@@ -92,7 +94,9 @@ class DriveController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> start() async {
-    if (held ||
+    if (_background ||
+        !link.connected ||
+        held ||
         forward.abs() > .08 ||
         steer.abs() > .08 ||
         stopping ||
@@ -101,7 +105,12 @@ class DriveController extends ChangeNotifier with WidgetsBindingObserver {
       return;
     }
     final ok = await link.send(1);
-    if (!_disposed && ok && !stopping && !_suspended && link.connected) {
+    if (!_disposed &&
+        ok &&
+        !stopping &&
+        !_suspended &&
+        !_background &&
+        link.connected) {
       armed = true;
       _notify();
     }
@@ -122,12 +131,15 @@ class DriveController extends ChangeNotifier with WidgetsBindingObserver {
   /// Do not queue drive packets behind a stalled radio. Stop follows at most
   /// one in-flight write; if it cannot be delivered, closing the socket makes
   /// the Pi stop instead.
-  Future<void> _sendStop() async {
+  Future<void> _sendStop({bool release = false}) async {
+    final session = link.generation;
     final deadline = DateTime.now().add(const Duration(milliseconds: 550));
     while (link.busy && DateTime.now().isBefore(deadline)) {
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
-    if (link.connected && (link.busy || !await link.send(3))) {
+    if (session != link.generation || !link.connected) return;
+    final stopped = !link.busy && await link.send(3);
+    if (session == link.generation && (!stopped || release)) {
       await link.disconnect();
     }
   }
@@ -146,7 +158,16 @@ class DriveController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _tick() {
-    if (!armed || !link.connected || stopping) return;
+    if (!link.connected || stopping || _background) return;
+    if (!armed) {
+      // A v2 STOP renews the idle session without authorizing motion.
+      if (++_idleTicks >= 10 && !link.busy) {
+        _idleTicks = 0;
+        unawaited(link.send(3));
+      }
+      return;
+    }
+    _idleTicks = 0;
     final now = DateTime.now();
     if (link.lastStatus == null ||
         now.difference(link.lastStatus!).inMilliseconds > 1000) {
@@ -166,7 +187,16 @@ class DriveController extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) unawaited(stop());
+    _background = state != AppLifecycleState.resumed;
+    if (state == AppLifecycleState.inactive) {
+      unawaited(stop());
+    } else if (_background) {
+      // Do not wait for an ACK: the OS may suspend timers immediately.
+      armed = held = false;
+      forward = steer = 0;
+      if (link.connected || link.connecting) unawaited(link.disconnect());
+    }
+    _notify();
   }
 
   @override
@@ -178,7 +208,13 @@ class DriveController extends ChangeNotifier with WidgetsBindingObserver {
     link.removeListener(_onLink);
     // The link outlives this screen; never leave the Pi armed behind it, even
     // when a drive packet is still in flight.
-    if (armed && link.connected) unawaited(_sendStop());
+    if (link.connected) {
+      if (armed) {
+        unawaited(_sendStop(release: true));
+      } else {
+        unawaited(link.disconnect());
+      }
+    }
     super.dispose();
   }
 }

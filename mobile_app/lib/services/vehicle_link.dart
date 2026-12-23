@@ -23,6 +23,7 @@ class VehicleLink extends ChangeNotifier {
   /// log viewer and shell after a drive session ends.
   String? host;
   int _generation = 0;
+  int get generation => _generation;
   bool _disposed = false;
   Completer<void>? _acknowledgement;
   int? _awaitedSequence;
@@ -171,6 +172,7 @@ class VehicleLink extends ChangeNotifier {
     if (!connected || busy || _protocol == null || _transport == null) {
       return false;
     }
+    final generation = _generation;
     busy = true;
     try {
       final value = _protocol!.command(
@@ -185,43 +187,44 @@ class VehicleLink extends ChangeNotifier {
       // Install the waiter before writing; one command at a time, no backlog.
       _transport!.add(encodeFrame(value));
       await acknowledgement.future.timeout(const Duration(milliseconds: 500));
-      return connected;
+      return generation == _generation && connected;
     } catch (error) {
-      _lost('Steuerung unterbrochen: $error');
+      if (generation == _generation) _lost('Steuerung unterbrochen: $error');
       return false;
     } finally {
-      _acknowledgement = null;
-      _awaitedSequence = null;
-      busy = false;
+      if (generation == _generation) {
+        _acknowledgement = null;
+        _awaitedSequence = null;
+        busy = false;
+      }
     }
   }
 
   void _lost(String reason) {
-    connected = false;
-    connecting = false;
-    status = null;
-    message = reason;
-    _protocol = null;
-    ++_generation;
-    unawaited(_input?.cancel());
-    unawaited(_transport?.close());
-    _input = null;
-    _transport = null;
-    _notify();
+    unawaited(_close(reason));
   }
 
-  Future<void> disconnect() async {
-    if (connected) message = 'Verbindung getrennt.';
-    connected = false;
-    connecting = false;
+  Future<void> disconnect() =>
+      _close(connected ? 'Verbindung getrennt.' : message);
+
+  Future<void> _close(String reason) async {
+    final input = _input;
+    final transport = _transport;
     ++_generation;
-    await _input?.cancel();
-    await _transport?.close();
+    connected = connecting = busy = false;
+    message = reason;
     _input = null;
     _transport = null;
     _protocol = null;
     status = null;
+    final ack = _acknowledgement;
+    _acknowledgement = null;
+    _awaitedSequence = null;
+    if (ack != null && !ack.isCompleted) ack.complete();
+    final closing = transport?.close();
     _notify();
+    await input?.cancel();
+    await closing;
   }
 
   @override

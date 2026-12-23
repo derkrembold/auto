@@ -4,6 +4,7 @@ id_*
 *.pem
 *.key
 known_hosts*
+!mobile_app/lib/services/known_hosts.dart
 
 # Python
 __pycache__/

@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from control_core import Config, Control, ARM, DRIVE, ARMED, STOPPING, DISARMED
+from control_core import Config, Control, ARM, DRIVE, STOP, ARMED, STOPPING, DISARMED
 from network_policy import allowed, parse_networks
 from wifi_server import Server
 
@@ -149,6 +149,71 @@ def test_closed_connection_ramps_down_like_radio_loss(server):
         time.sleep(0.02)
     assert control.owner is None
     assert control.state in (STOPPING, DISARMED) and control.error == 1
+
+
+@pytest.mark.parametrize("driving", [False, True])
+def test_silent_owner_expires_without_tcp_eof(driving):
+    now = [10.0]
+    clock = lambda: now[0]
+    control = Control(Config(), clock)
+    instance = Server(control, threading.Lock(), "127.0.0.1", 0, clock=clock)
+    first = Client(instance.address)
+    try:
+        instance.poll(0)
+        first.send(b"\x00")
+        instance.poll(0.1)
+        assert control.owner is not None
+        if driving:
+            first.send(command(ARM, 1))
+            instance.poll(0.1)
+            first.send(command(DRIVE, 2, forward=1000, flags=228))
+            instance.poll(0.1)
+            assert control.tick() == (1200, 1200)
+            now[0] += 0.7
+            control.tick()
+            assert control.state == STOPPING
+        now[0] += 4
+        control.tick()
+        instance.poll(0)
+        assert not instance.peers and control.owner is None
+        assert control.output == (0, 0)
+        with pytest.raises(ConnectionError):
+            first.until(b"E")
+        second = Client(instance.address)
+        try:
+            instance.poll(0.1)
+            second.send(b"\x00")
+            instance.poll(0.1)
+            second.until(b"S", lambda s: s[2] & 2)
+            assert control.state == DISARMED
+        finally:
+            second.sock.close()
+    finally:
+        first.sock.close()
+        instance.close()
+
+
+def test_idle_stops_keep_the_same_session_without_arming():
+    now = [0.0]
+    clock = lambda: now[0]
+    control = Control(Config(), clock)
+    instance = Server(control, threading.Lock(), "127.0.0.1", 0, clock=clock)
+    client = Client(instance.address)
+    try:
+        instance.poll(0.1)
+        client.send(b"\x00")
+        instance.poll(0.1)
+        owner = control.owner
+        assert owner is not None
+        for seq in range(1, 7):
+            now[0] += 1
+            client.send(command(STOP, seq))
+            instance.poll(0.1)
+            assert control.owner == owner and control.seq == seq
+            assert control.state == DISARMED and control.tick() == (0, 0)
+    finally:
+        client.sock.close()
+        instance.close()
 
 
 def test_status_is_pushed_periodically(server):
