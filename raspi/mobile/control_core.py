@@ -136,11 +136,21 @@ class Control:
     def stop(self, error=0):
         if self.state == FAULT:
             return
+        coasting = self.state == ARMED and self.coast_started is not None
         self.target = (0, 0)
         if error and self.ready:  # keep a pending hardware reason visible
             self.error = error
         if self.state == STOPPING:
             return  # repeated Stop/heartbeat loss must not extend the ramp
+        if coasting:
+            # Release/STOP/heartbeat loss/disconnect during a coast ramp: take
+            # over its curve and end time unchanged (restarting the full ramp
+            # from the partial output nearly doubled the time to standstill),
+            # but as STOPPING, so a new Start is required.
+            self.stop_origin, self.stop_started = self.coast_origin, self.coast_started
+            self.coast_started = None
+            self.state = STOPPING
+            return
         self.stop_origin, self.stop_started = self.output, self.clock()
         self.state = STOPPING if self.output != (0, 0) else DISARMED
 
@@ -148,6 +158,7 @@ class Control:
         # A hardware fault must not be followed by nonzero ramp commands re-arming a stalled motor.
         self.state, self.error = FAULT, error
         self.output = self.target = (0, 0)
+        self.coast_started = None
 
     def unavailable(self, error):
         # Hardware not answering or not turning: zero at once (no ramp on a lost motor),
@@ -157,6 +168,7 @@ class Control:
         self.ready = False
         self.state, self.error = DISARMED, error
         self.output = self.target = (0, 0)
+        self.coast_started = None
 
     def available(self):
         # The error stays visible until the next Start, which clears it.
