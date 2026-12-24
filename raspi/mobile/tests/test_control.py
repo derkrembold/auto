@@ -150,3 +150,58 @@ def test_status_is_20_bytes_version_2_and_drive_matches_golden_vector(setup):
 
 # Shared with the Dart test.
 GOLDEN_DRIVE = "0201000000200338ffbc"
+
+
+def test_held_return_to_neutral_ramps_down_and_stays_armed(setup):
+    # Codex P1 (PR #35): centring the stick with the dead-man held must not
+    # jump from sustained speed straight to 0.
+    control, clock = drive(setup)
+    clock.now = .1
+    control.receive("phone", packet(DRIVE, 3, 0, 0, True))
+    clock.now = .35
+    assert control.tick() == (900, 540)
+    assert control.state == ARMED
+    clock.now = .5  # keep the heartbeat alive with further neutral packets
+    control.receive("phone", packet(DRIVE, 4, 0, 0, True))
+    clock.now = .6
+    assert control.tick() == (600, 360)  # re-sent neutral must not restart the ramp
+    clock.now = 1.0
+    control.receive("phone", packet(DRIVE, 5, 0, 0, True))
+    clock.now = 1.11
+    assert control.tick() == (0, 0)
+    assert control.state == ARMED and control.error == 0
+
+
+def test_held_neutral_coast_resumes_driving_without_new_start(setup):
+    control, clock = drive(setup)
+    control.receive("phone", packet(DRIVE, 3, 0, 0, True))
+    clock.now = .5
+    assert control.tick() == (600, 360)
+    control.receive("phone", packet(DRIVE, 4, 800, 200, True))
+    assert control.tick() == (1200, 720)
+    assert control.state == ARMED
+
+
+def test_release_during_coast_still_requires_new_start(setup):
+    control, clock = drive(setup)
+    control.receive("phone", packet(DRIVE, 3, 0, 0, True))
+    clock.now = .5
+    assert control.tick() == (600, 360)
+    control.receive("phone", packet(DRIVE, 4, 0, 0, False))
+    assert control.state == STOPPING
+    clock.now = 1.6
+    assert control.tick() == (0, 0)
+    assert control.state == DISARMED
+    with pytest.raises(ValueError, match="Start"):
+        control.receive("phone", packet(DRIVE, 5, 800, held=True))
+
+
+def test_start_discards_a_stale_coast_ramp(setup):
+    control, clock = drive(setup)
+    control.receive("phone", packet(DRIVE, 3, 0, 0, True))
+    control.receive("phone", packet(STOP, 4))
+    clock.now = 1.1
+    assert control.tick() == (0, 0)
+    control.receive("phone", packet(ARM, 5))
+    assert control.tick() == (0, 0)
+    assert control.coast_started is None

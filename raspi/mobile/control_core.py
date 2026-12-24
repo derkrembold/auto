@@ -57,6 +57,9 @@ class Control:
         self.target = (0, 0)
         self.stop_started = None
         self.stop_origin = (0, 0)
+        # Held controls back to neutral: ramp down while staying ARMED.
+        self.coast_started = None
+        self.coast_origin = (0, 0)
         self.ready = not config.live
 
     def connect(self, peer):
@@ -99,6 +102,7 @@ class Control:
                 raise ValueError("Fault is latched; local operator must inspect/restart service")
             self.state, self.error = ARMED, 0
             self.target = (0, 0)
+            self.coast_started = None  # never resume an old coast ramp after Start
         elif op == STOP:
             self.stop()
         elif self.state != ARMED:
@@ -108,7 +112,15 @@ class Control:
             if self.output != (0, 0) or self.target != (0, 0):
                 self.stop()
         else:
-            self.target = self.mix(forward, steer, limit)
+            new_target = self.mix(forward, steer, limit)
+            if new_target == (0, 0) and self.target != (0, 0) and self.output != (0, 0):
+                # Dead-man still held but controls back to neutral: ramp down
+                # instead of jumping to 0 (AGENTS.md: no hard stop after real
+                # motion), but stay ARMED so driving resumes without a new Start.
+                self.coast_origin, self.coast_started = self.output, self.clock()
+            elif new_target != (0, 0):
+                self.coast_started = None  # driving again: follow the target
+            self.target = new_target
         self.seq, self.last_input = seq, self.clock()
 
     def mix(self, forward, steer, limit=100):
@@ -167,7 +179,14 @@ class Control:
             if factor <= 0:
                 self.state, self.output = DISARMED, (0, 0)
         elif self.state == ARMED:
-            self.output = self.target
+            if self.target == (0, 0) and self.coast_started is not None:
+                factor = max(0.0, 1 - (now - self.coast_started) / self.config.ramp_s)
+                self.output = tuple(round(v * factor) for v in self.coast_origin)
+                if factor <= 0:
+                    self.output, self.coast_started = (0, 0), None
+            else:
+                self.output = self.target
+                self.coast_started = None
         else:
             self.output = (0, 0)
         return self.output
