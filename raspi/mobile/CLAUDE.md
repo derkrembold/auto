@@ -94,6 +94,15 @@ Touch / Android gamepad -> Flutter + input adapter
 
 ## Open points / caveats
 
+- **Open P2, decide before vehicle driving: one-sided deadzone while
+  steering** (Codex review of PR #35, Dec 2026). The coast ramp
+  (`control_core.py`) only applies when `mix()` is zero for *both*
+  motors. When steering puts just one wheel inside the 500 rpm deadzone,
+  that wheel jumps straight to 0 (e.g. 720 → 0 rpm) while the other
+  keeps running (780 rpm) — the existing mixing logic, but a possible
+  steering jerk. Whether, and how fast, that wheel should ramp down is
+  deliberately left open; `test_one_motor_in_deadzone_follows_target_
+  without_coast` pins today's behaviour until then.
 - **In-app SSH shell is intentionally unrestricted during testing.** It
   bypasses the app's safety logic and the Motor Execution Consent rule —
   it can start motors directly as any Pi user. Host key is pinned on

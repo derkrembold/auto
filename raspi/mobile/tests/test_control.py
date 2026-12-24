@@ -287,8 +287,55 @@ def test_deadzone_boundary_500_drives_499_coasts(setup):
     assert control.state == ARMED
 
 
+def test_boost_drop_into_deadzone_at_constant_stick_coasts_to_zero(setup):
+    # Boost 100 % -> 50 % at constant stick: 600 rpm becomes 300 rpm, which is
+    # inside the 500 rpm deadzone, so both motors must coast down, still ARMED.
+    control, clock = setup
+    control.receive("phone", packet(ARM, 1))
+    control.receive("phone", packet(DRIVE, 2, 500, 0, True, limit=100))
+    assert control.tick() == (600, 600)
+    clock.now = .2
+    control.receive("phone", packet(DRIVE, 3, 500, 0, True, limit=50))
+    assert control.target == (0, 0) and control.coast_started == .2
+    clock.now = .7
+    assert control.tick() == (300, 300)
+    control.receive("phone", packet(DRIVE, 4, 500, 0, True, limit=50))  # heartbeat
+    clock.now = 1.25
+    assert control.tick() == (0, 0)
+    assert control.state == ARMED and control.coast_started is None
+
+
+def test_unavailable_then_available_still_requires_start(setup):
+    control, clock = drive(setup)
+    control.unavailable(4)
+    control.available()
+    assert control.ready and control.state == DISARMED
+    with pytest.raises(ValueError, match="Start"):
+        control.receive("phone", packet(DRIVE, 3, 800, held=True))
+    control.receive("phone", packet(ARM, 4))  # only a new Start re-enables driving
+    control.receive("phone", packet(DRIVE, 5, 800, 200, True))
+    assert control.tick() == (1200, 720)
+
+
+def test_fault_keeps_start_blocked_even_after_available(setup):
+    control, clock = drive(setup)
+    control.fault()
+    control.available()
+    with pytest.raises(ValueError, match="Fault is latched"):
+        control.receive("phone", packet(ARM, 3))
+    with pytest.raises(ValueError, match="Start"):
+        control.receive("phone", packet(DRIVE, 4, 800, held=True))
+    assert control.tick() == (0, 0) and control.state == FAULT
+
+
 def test_one_motor_in_deadzone_follows_target_without_coast(setup):
     # Coast only when mix() is zero for both motors.
+    # OPEN P2 (Codex review of PR #35, decide before vehicle driving): when
+    # steering puts one wheel inside the deadzone, that wheel jumps from
+    # 720 rpm straight to 0 while the other keeps 780 rpm -- the existing
+    # mixing logic, but it can cause a steering jerk. Whether/how fast that
+    # wheel should ramp down is a separate decision; this test pins today's
+    # behaviour until then.
     control, clock = drive(setup)
     control.receive("phone", packet(DRIVE, 3, 500, 150, True))  # left 780, right 420 -> 0
     assert control.tick() == (780, 0)
