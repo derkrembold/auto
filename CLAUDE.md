@@ -122,6 +122,71 @@ and build additively; the actual redesign happens interactively
 between the user and Claude Code as it's built, not by following this
 plan mechanically.
 
+## Mobile App / WLAN Control (Built, in review via PR #35)
+
+**The first realized phone→Pi→motor control path — the differential-drive
+control hub the Two-Motor section above describes as planned, now
+actually built (as of Oct 2026), though still simulation- and
+unit-tested only: real on-vehicle driving with a phone/gamepad is not
+yet validated (see `raspi/mobile/TEST_REPORT.md`). Lives on branch
+`mobile-app-architecture` / PR #35 (author `zaroc-dev`), targeting
+`develop`, not yet merged.** Two pieces:
+
+- **`mobile_app/`** — a Flutter Android app. Touch joystick + native
+  Android gamepad input, Start/Stop always reachable, a tools menu with
+  read-only logs and a full SSH shell. MVC/`provider` architecture since
+  0.4.0 (all drive-safety logic in `DriveController`, not in widgets).
+- **`raspi/mobile/`** — the Pi-side services, deployed to
+  `/home/pi/auto/mobile/` separately from the watchdog files. The Pi
+  runs its own WLAN access point **MotorPi** (`10.42.0.1/24`, WPA2);
+  control is TCP on `:8765`, plus a read-only log service (`:8081`) and
+  an APK download page (`:8080`).
+
+**Not a new LIN master — it rides the existing watchdog.** `bridge.py`
+is a persistent IPC client of the already-proven
+`raspi/watchdog/watchdog.py`; every motor command still goes
+watchdog → LIN → STM32, reusing the same limits, overcurrent backstop
+and all-known-motors stop behavior. `control_core.py` holds the
+hardware-independent state machine: single-owner control claim,
+sequence-number replay protection, left/right mixing (steering from the
+forward/steer pair — the first place two-motor differential drive is
+actually coded, even though only one motor exists in hardware today),
+heartbeat, limits and a shared stop ramp. On any hardware/IPC fault the
+bridge closes its client, which triggers the watchdog's own stop of
+every known motor.
+
+**Admission model — protocol v2, WLAN-only (since app 0.5.0 / Oct 2026).**
+Being on the WPA2-protected MotorPi WLAN *is* the admission: the earlier
+per-session access code and HMAC signing were removed. The control and
+log services bind on all interfaces but a peer-address check
+(`network_policy.py`, `allowed_networks`, default `10.42.0.0/24` +
+loopback) rejects anything off the MotorPi WLAN (Ethernet/home LAN).
+Stated trade-off: commands are no longer authenticated per message —
+integrity/confidentiality now rest entirely on WPA2, and any device on
+the WLAN can take control while no other phone holds it. Transport was
+BLE up to 0.2.0, TCP since 0.3.0.
+
+**Simulation by default; live driving needs verified mapping + in-the-
+moment consent.** The installed systemd services always run in
+simulation (no `--live`); they never autostart live. A real driving
+session requires a physically-verified motor instance/direction mapping
+in the Pi config (`left`/`right`/`left_dir`/`right_dir`/
+`mapping_verified`/`live`), stopping the simulator, and starting the
+watchdog + WLAN service together as an approved live session
+(`live_session.py`/`commission.py`, both dry-run by default,
+`motorpi-driving-session.service`). This is the same **Motor Execution
+Consent** rule as `raspi/CLAUDE.md` — deployment is never a motor
+release. **One caveat worth knowing: the in-app SSH shell is deliberately
+unrestricted during testing and bypasses all of the app's safety logic
+and that consent rule — it can start motors directly as any Pi user**
+(its host key is pinned on first use).
+
+Full specs (install/deploy, the complete wire protocol, error codes,
+commissioning) live in `raspi/mobile/README.md` and
+`mobile_app/README.md`; the Claude/Codex-facing summary and open points
+are in `raspi/mobile/CLAUDE.md`. Two directly-related firmware/watchdog
+hardening changes from the same work are in the Safety section below.
+
 ## Repo Structure
 
 ```
@@ -135,7 +200,9 @@ Auto/
 ├── STM32/          Firmware + build/flash automation (STM32 CLI)
 ├── raspi/
 │   ├── control/    LIN master code (speed command) — already implemented
-│   └── watchdog/   Independent safety barrier, runs separately from the rest
+│   ├── watchdog/   Independent safety barrier, runs separately from the rest
+│   └── mobile/     Phone/WLAN control, Pi side: TCP control + log + AP services (see raspi/mobile/CLAUDE.md)
+├── mobile_app/     Flutter Android app (phone/gamepad WLAN control) — see mobile_app/README.md
 ├── currentsensor/  Planned LIN slave — firmware/ + reference notes
 ├── lightsensor/    Planned LIN slave — firmware/
 ├── saleae/
@@ -170,6 +237,12 @@ from a related university course project) live in
 Light-sensor-specific details (planned LIN slave, firmware starting
 point from the same course project) live in `lightsensor/CLAUDE.md`,
 not here.
+
+Mobile-app / WLAN-control-specific details (the Flutter phone app, the
+Pi-side TCP control/log/discovery/AP services, protocol v2, the
+simulation/`--live`/consent model) live in `raspi/mobile/CLAUDE.md`,
+not here — this file keeps only the whole-system summary in the Mobile
+App section below.
 
 ## Experiment Runner (`run_experiment.py`)
 
@@ -854,6 +927,27 @@ Cross-cutting — applies regardless of concept/architecture changes.
   transient crowbar — a millisecond-scale spike still isn't catchable,
   so magnitude/design limits still matter. The subtler
   current-while-rpm-0 stall signature is still observe-only.
+- **The STM32 firmware now fails safe when the LIN master goes away
+  (added 2026-10-14, `STM32/firmware/Core/Src/main.c`'s
+  `LIN_COMM_TIMEOUT_MS`, `errors.h`'s `LIN_COMM_LOST_ERR`).** If no LIN
+  header (sync `0x55`, to any slave) arrives for 3.5s while the motor is
+  driving, the controller stops on its own, zeroes the PI integral, sets
+  `sys_error = -9` and re-arms its UART receive — instead of coasting on
+  the last commanded speed. Prompted by a real live incident: a motor
+  kept driving after the watchdog process had crashed. 3.5s sits above
+  the normal watchdog poll gap (1s pause + one 2s read timeout), so
+  normal polling never trips it. Not yet mirrored into
+  `STM32/CLAUDE.md`.
+- **The watchdog's multi-motor stop was hardened (2026-10-14,
+  `raspi/watchdog/watchdog.py`).** A stop that must halt several motors
+  now takes the bus lock once and writes `speed 0` to every known motor
+  inside that single hold, not per-motor — previously the monitor
+  thread could slip a ~2s timed-out read of an unresponsive motor
+  between the two stops, so a second, still-driving motor's stop went
+  out ~2s late. The socket server also now treats a broken pipe /
+  `OSError` on a reply as an ordinary client disconnect (ramp-stop via
+  `on_disconnect`), so a client giving up mid-read can no longer crash
+  the safety barrier and leave the motors without a LIN master.
 - A manual emergency-stop path must be triggerable at any time,
   independent of the loop.
 
