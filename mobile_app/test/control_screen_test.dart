@@ -1,15 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:motorpi_control/main.dart';
-import 'package:motorpi_control/protocol.dart';
-import 'package:motorpi_control/vehicle_link.dart';
+import 'package:motorpi_control/controllers/drive_controller.dart';
+import 'package:motorpi_control/models/protocol.dart';
+import 'package:motorpi_control/services/vehicle_link.dart';
+import 'package:motorpi_control/views/control/control_view.dart';
+import 'package:motorpi_control/views/control/joystick.dart';
+import 'package:provider/provider.dart';
 
 class FakeLink extends VehicleLink {
   FakeLink() {
     connected = true;
     status = VehicleStatus([
-      1,
+      2,
       0,
       6,
       0,
@@ -34,6 +37,7 @@ class FakeLink extends VehicleLink {
   }
   final commands = <int>[];
   final driveValues = <(int, bool)>[];
+  int lastSteer = 0;
   @override
   Future<bool> send(
     int operation, {
@@ -43,9 +47,12 @@ class FakeLink extends VehicleLink {
     int speedLimit = 100,
   }) async {
     commands.add(operation);
-    if (operation == 2) driveValues.add((forward, held));
+    if (operation == 2) {
+      lastSteer = steer;
+      driveValues.add((forward, held));
+    }
     final bytes = List<int>.filled(20, 0);
-    bytes[0] = 1;
+    bytes[0] = 2;
     bytes[1] = operation == 3 ? 0 : 1;
     bytes[2] = 6;
     status = VehicleStatus(bytes);
@@ -54,6 +61,17 @@ class FakeLink extends VehicleLink {
     return true;
   }
 }
+
+Widget controlScreen(VehicleLink link) =>
+    ChangeNotifierProvider<VehicleLink>.value(
+      value: link,
+      child: MaterialApp(
+        home: ChangeNotifierProvider(
+          create: (_) => DriveController(link: link),
+          child: const ControlView(),
+        ),
+      ),
+    );
 
 void main() {
   for (final size in [const Size(360, 640), const Size(640, 360)]) {
@@ -76,16 +94,22 @@ void main() {
         ),
       );
       final link = FakeLink();
-      await tester.pumpWidget(MaterialApp(home: ControlScreen(link: link)));
+      await tester.pumpWidget(controlScreen(link));
       expect(find.byType(SingleChildScrollView), findsNothing);
       expect(tester.getRect(find.text('STOPP')).bottom, lessThan(size.height));
       await tester.tap(find.text('START'));
       await tester.pump();
       final bounds = tester.getRect(find.byType(Joystick));
       final touch = await tester.startGesture(bounds.center);
+      await touch.moveTo(bounds.center + Offset(bounds.width * .3, 0));
+      await tester.pump(const Duration(milliseconds: 100));
+      const swapped = bool.fromEnvironment('MOTORPI_SWAP_TOUCH');
+      expect(link.driveValues.last.$1, swapped ? greaterThan(700) : equals(0));
+      expect(link.lastSteer, swapped ? equals(0) : greaterThan(700));
       await touch.moveTo(bounds.center - Offset(0, bounds.height * .3));
       await tester.pump(const Duration(milliseconds: 100));
-      expect(link.driveValues.last.$1, greaterThan(700));
+      expect(link.driveValues.last.$1, swapped ? equals(0) : greaterThan(700));
+      expect(link.lastSteer, swapped ? greaterThan(700) : equals(0));
       await touch.up();
       final beforeRelease = link.driveValues.last;
       for (var tick = 0; tick < 120; tick++) {
@@ -123,7 +147,7 @@ void main() {
         ),
       );
       final link = FakeLink();
-      await tester.pumpWidget(MaterialApp(home: ControlScreen(link: link)));
+      await tester.pumpWidget(controlScreen(link));
       expect(tester.getRect(find.text('STOPP')).bottom, lessThan(640));
       await tester.tap(find.text('START'));
       await tester.pump();

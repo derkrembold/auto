@@ -1,52 +1,29 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
-import 'protocol.dart';
-
-/// A byte stream to the Pi. Production uses TCP over the MotorPi WLAN.
-abstract class Transport {
-  Stream<List<int>> get input;
-  void add(List<int> bytes);
-  Future<void> close();
-}
-
-class SocketTransport implements Transport {
-  SocketTransport(this._socket) {
-    _socket.setOption(SocketOption.tcpNoDelay, true);
-  }
-  final Socket _socket;
-  static Future<Transport> connect(String host, int port) async =>
-      SocketTransport(
-        await Socket.connect(host, port, timeout: const Duration(seconds: 5)),
-      );
-  @override
-  Stream<List<int>> get input => _socket;
-  @override
-  void add(List<int> bytes) => _socket.add(bytes);
-  @override
-  Future<void> close() async => _socket.destroy();
-}
-
-typedef Connector = Future<Transport> Function(String host, int port);
+import '../models/protocol.dart';
+import 'platform_network.dart';
+import 'transport.dart';
 
 class VehicleLink extends ChangeNotifier {
   VehicleLink({Connector? connector, Future<void> Function()? prepareNetwork})
     : _connector = connector ?? SocketTransport.connect,
-      _prepareNetwork = prepareNetwork ?? _bindWifi;
+      _prepareNetwork = prepareNetwork ?? bindWifi;
   final Connector _connector;
   final Future<void> Function() _prepareNetwork;
-  static const platform = MethodChannel('motorpi/platform');
   Transport? _transport;
   StreamSubscription<List<int>>? _input;
   SessionProtocol? _protocol;
   bool connected = false, connecting = false, busy = false;
-  String message =
-      'Mit dem WLAN „MotorPi“ verbinden, dann Zugangscode eingeben.';
+  String message = 'Mit dem WLAN „MotorPi“ verbinden.';
   VehicleStatus? status;
   DateTime? lastStatus;
+
+  /// Last Pi this app controlled; probed first by discovery and used by the
+  /// log viewer and shell after a drive session ends.
+  String? host;
   int _generation = 0;
+  int get generation => _generation;
   bool _disposed = false;
   Completer<void>? _acknowledgement;
   int? _awaitedSequence;
@@ -54,25 +31,14 @@ class VehicleLink extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  /// Android routes sockets via mobile data when the WLAN has no internet;
-  /// binding the process to the WLAN keeps 10.42.0.1 reachable.
-  static Future<void> _bindWifi() async {
-    final bound = await platform.invokeMethod<bool>('bindWifi') ?? false;
-    if (!bound) {
-      throw StateError('Kein WLAN verbunden. Mit „MotorPi“ verbinden.');
-    }
-  }
-
-  Future<void> connect(
-    String keyText, {
+  Future<void> connect({
     String host = defaultHost,
     int port = defaultPort,
   }) async {
     if (connecting || connected) return;
-    var stage = 'Zugangscode prüfen';
+    var stage = 'Verbinden';
     int? attempt;
     try {
-      final key = parseKey(keyText);
       await disconnect();
       final generation = ++_generation;
       attempt = generation;
@@ -102,15 +68,15 @@ class VehicleLink extends ChangeNotifier {
         ensureCurrent();
       }
       _transport = transport;
-      final challenge = Completer<List<int>>();
-      final authenticated = Completer<void>();
+      final greeted = Completer<void>();
+      final claimed = Completer<void>();
       // A rejection may fail a waiter that is not awaited yet; keep it handled.
-      challenge.future.ignore();
-      authenticated.future.ignore();
+      greeted.future.ignore();
+      claimed.future.ignore();
       final decoder = FrameDecoder();
       void fail(Object error) {
-        if (!challenge.isCompleted) challenge.completeError(error);
-        if (!authenticated.isCompleted) authenticated.completeError(error);
+        if (!greeted.isCompleted) greeted.completeError(error);
+        if (!claimed.isCompleted) claimed.completeError(error);
       }
 
       _input = transport.input.listen(
@@ -121,15 +87,14 @@ class VehicleLink extends ChangeNotifier {
               if (frame.isEmpty) throw const FormatException('Leerer Frame');
               final payload = frame.sublist(1);
               switch (frame[0]) {
-                case 0x43: // C
-                  if (!challenge.isCompleted) challenge.complete(payload);
                 case 0x53: // S
                   status = VehicleStatus(payload);
                   lastStatus = DateTime.now();
-                  if (status!.authenticated &&
+                  if (!greeted.isCompleted) greeted.complete();
+                  if (status!.claimed &&
                       _protocol != null &&
-                      !authenticated.isCompleted) {
-                    authenticated.complete();
+                      !claimed.isCompleted) {
+                    claimed.complete();
                   }
                   if (status!.ack == _awaitedSequence &&
                       !(_acknowledgement?.isCompleted ?? true)) {
@@ -173,17 +138,17 @@ class VehicleLink extends ChangeNotifier {
           }
         },
       );
-      progress('Sitzung vom Pi lesen');
-      final nonce = await challenge.future.timeout(const Duration(seconds: 5));
+      progress('Status vom Pi lesen');
+      await greeted.future.timeout(const Duration(seconds: 5));
       ensureCurrent();
-      _protocol = SessionProtocol(key, nonce);
-      progress('Anmeldung senden');
-      transport.add(encodeFrame(_protocol!.authentication()));
-      progress('Anmeldung bestätigen');
-      await authenticated.future.timeout(const Duration(seconds: 5));
+      _protocol = SessionProtocol();
+      progress('Steuerung übernehmen');
+      transport.add(encodeFrame(_protocol!.claim()));
+      await claimed.future.timeout(const Duration(seconds: 5));
       ensureCurrent();
       connected = true;
       connecting = false;
+      this.host = host;
       message = 'Verbunden · Start gibt die Steuerung frei.';
       _notify();
     } catch (error) {
@@ -207,6 +172,7 @@ class VehicleLink extends ChangeNotifier {
     if (!connected || busy || _protocol == null || _transport == null) {
       return false;
     }
+    final generation = _generation;
     busy = true;
     try {
       final value = _protocol!.command(
@@ -221,42 +187,44 @@ class VehicleLink extends ChangeNotifier {
       // Install the waiter before writing; one command at a time, no backlog.
       _transport!.add(encodeFrame(value));
       await acknowledgement.future.timeout(const Duration(milliseconds: 500));
-      return connected;
+      return generation == _generation && connected;
     } catch (error) {
-      _lost('Steuerung unterbrochen: $error');
+      if (generation == _generation) _lost('Steuerung unterbrochen: $error');
       return false;
     } finally {
-      _acknowledgement = null;
-      _awaitedSequence = null;
-      busy = false;
+      if (generation == _generation) {
+        _acknowledgement = null;
+        _awaitedSequence = null;
+        busy = false;
+      }
     }
   }
 
   void _lost(String reason) {
-    connected = false;
-    connecting = false;
-    status = null;
-    message = reason;
-    _protocol = null;
-    ++_generation;
-    unawaited(_input?.cancel());
-    unawaited(_transport?.close());
-    _input = null;
-    _transport = null;
-    _notify();
+    unawaited(_close(reason));
   }
 
-  Future<void> disconnect() async {
-    connected = false;
-    connecting = false;
+  Future<void> disconnect() =>
+      _close(connected ? 'Verbindung getrennt.' : message);
+
+  Future<void> _close(String reason) async {
+    final input = _input;
+    final transport = _transport;
     ++_generation;
-    await _input?.cancel();
-    await _transport?.close();
+    connected = connecting = busy = false;
+    message = reason;
     _input = null;
     _transport = null;
     _protocol = null;
     status = null;
+    final ack = _acknowledgement;
+    _acknowledgement = null;
+    _awaitedSequence = null;
+    if (ack != null && !ack.isCompleted) ack.complete();
+    final closing = transport?.close();
     _notify();
+    await input?.cancel();
+    await closing;
   }
 
   @override

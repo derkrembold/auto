@@ -832,6 +832,18 @@ other. Same caution applies to any future same-named files across
   `/dev/ttyS0` — `control/` no longer does). See `watchdog/CLAUDE.md`
   for details, including `linbus.py` (the `Lin` class + command
   functions, moved there from `control/motorcontrol.py`).
+- `mobile/` — the Pi-side phone/WLAN control subsystem (TCP control
+  server, read-only log server, discovery, WLAN access point, APK
+  download, commissioning). Built but not yet merged (branch
+  `mobile-app-architecture` / PR #35); see `raspi/mobile/CLAUDE.md`
+  and the root `CLAUDE.md`'s Mobile App section. It is **not** a new
+  LIN master — `bridge.py` rides the existing watchdog over its IPC
+  socket. **Deploys via its own `raspi/mobile/deploy.sh`/`deploy.ps1`
+  into the `/home/pi/auto/mobile/` subdirectory**, not through
+  `raspi/deploy.sh`'s flat file list — so the flat-directory
+  `CLAUDE.md` name-collision gotcha above does not apply to
+  `raspi/mobile/CLAUDE.md` (it lands in its own subfolder, if copied
+  at all).
 
 
 ## LIN Protocol Timing
