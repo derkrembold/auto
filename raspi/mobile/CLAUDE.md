@@ -102,7 +102,11 @@ Touch / Android gamepad -> Flutter + input adapter
   keeps running (780 rpm) — the existing mixing logic, but a possible
   steering jerk. Whether, and how fast, that wheel should ramp down is
   deliberately left open; `test_one_motor_in_deadzone_follows_target_
-  without_coast` pins today's behaviour until then.
+  without_coast` pins today's behaviour until then. Tracked as **Issue
+  #36**, together with the same held-neutral hard stop still present in
+  `raspi/control/joystick.py` (fixed here in `control_core.py`, not yet
+  there) — the two driving paths implement mixing/deadzone/ramps
+  independently.
 - **In-app SSH shell is intentionally unrestricted during testing.** It
   bypasses the app's safety logic and the Motor Execution Consent rule —
   it can start motors directly as any Pi user. Host key is pinned on
