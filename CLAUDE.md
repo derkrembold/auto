@@ -950,6 +950,57 @@ Cross-cutting — applies regardless of concept/architecture changes.
   the safety barrier and leave the motors without a LIN master.
 - A manual emergency-stop path must be triggerable at any time,
   independent of the loop.
+- **The emergency stop is a hard mechanical stop — the drivetrain must
+  survive it (found 2026-12-24).** The 3D-printed worm and worm wheel
+  broke after ~1m of driving when the E-stop was hit: the print failed
+  along its layer lines. Cause, beyond the print itself: the worm drive
+  is **self-locking** — the wheel cannot back-drive the motor, so the
+  vehicle cannot coast. When the motor stops, the vehicle's whole
+  kinetic energy goes through the gear teeth at once. **This is
+  accepted on purpose** (the user's call): the E-stop must stop
+  completely and uncompromisingly, and self-locking is also what keeps
+  the vehicle from rolling afterwards (e.g. on a slope). So the
+  requirement is on the mechanics, not the software: **the drivetrain
+  must withstand an E-stop at the highest speed it is driven at.** The
+  impact energy grows with the square of speed (half speed = a quarter
+  of the load) and with vehicle mass — the planned ~50kg vehicle load
+  makes this considerably harder than the bench.
+
+  **Planned first step (the user's): reinforce the gearbox mounting.**
+  A mounting that flexes under load shifts the worm/wheel mesh, so the
+  force lands on the tooth tips instead of the full flank — exactly
+  where a printed tooth breaks most easily. Further options, not yet
+  decided:
+  - **Print:** reinforce at the break point, and orient the part so the
+    tooth load does not act across the layer lines (otherwise the next
+    weakest point breaks instead).
+  - **Material:** a tougher filament (PETG, nylon/PA, PA-CF) instead of
+    a hard, brittle one like PLA — tough material survives impacts
+    better. Worm drives also run hot from sliding friction, and PLA
+    softens from ~55-60°C.
+  - **Gear pairing:** a bought steel worm with only the wheel printed
+    (the usual pairing), or bought metal/POM gears altogether.
+  - **Geometry:** larger module, wider tooth face, more teeth in mesh —
+    spreads the load over more material.
+  - **Compliance in the drivetrain:** a slip clutch or elastic coupling
+    between gearbox and wheel. The E-stop still stops completely, but
+    the impact is spread over a short moment instead of hitting the
+    teeth at once. Likely the most effective single measure, if the
+    design has room for it.
+  - **Lubrication:** grease between worm and wheel — reduces friction
+    heat and wear (does not help against the impact itself).
+  - **Test procedure:** trigger the E-stop deliberately at stepwise
+    increasing speeds to find the margin, before the vehicle load is
+    added; keep test speeds low until then.
+  - **Software, for normal (non-E-stop) stops only:** stop ramps instead
+    of abrupt `speed 0`, to avoid fatigue from repeated hard stops —
+    see Issue #36 (`joystick.py` still stops abruptly when the stick is
+    centred). Not a fix for the E-stop case, which stays a hard stop by
+    design.
+  - **Non-self-locking gearing** (spur/planetary/belt) would let the
+    vehicle coast on an E-stop — but then it would no longer stop
+    immediately or hold on a slope. A real safety trade-off, not a free
+    improvement.
 
 # Open Points / Still To Be Clarified
 
